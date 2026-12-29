@@ -1,8 +1,15 @@
 /* Inclysi ziyaret sinyali: cookie yok, form içeriği okunmaz, kişisel veri gönderilmez. */
 (function () {
   if (navigator.webdriver || !window.fetch || !window.crypto) return;
+  // Kendi ziyaretlerini sayma: bir kez ?notrack=1 ile aç (geri almak için ?notrack=0).
+  try {
+    var nt = new URLSearchParams(location.search).get("notrack");
+    if (nt === "1") localStorage.setItem("_tx", "1");
+    if (nt === "0") localStorage.removeItem("_tx");
+    if (localStorage.getItem("_tx")) return;
+  } catch (e) {}
   var d = document, ss = null, sid = "", started = false, active = 0, lastPing = 0, maxScroll = 0, sentScroll = 0;
-  var queue = [], seen = {};
+  var queue = [], seen = {}, firstPing = false, formStarted = false;
   try { ss = window.sessionStorage; sid = ss.getItem("_ts") || ""; } catch (e) {}
   if (!/^[a-z0-9]{16,32}$/.test(sid)) {
     var a = new Uint8Array(12); crypto.getRandomValues(a); sid = "";
@@ -48,7 +55,9 @@
     if (d.visibilityState !== "visible") return;
     active++;
     if (!started && active >= 8) begin();
-    if (started && active - lastPing >= 15) { lastPing = active; post({ e: "ping", n: active }); }
+    if (started && (active - lastPing >= 15 || (active >= 5 && !firstPing))) {
+      firstPing = true; lastPing = active; post({ e: "ping", n: active });
+    }
     if (active % 5 === 0) { try { ss && ss.setItem("_ta", String(active)); } catch (e) {} }
   }, 1000);
 
@@ -88,11 +97,20 @@
     var label = (el.getAttribute("data-t") || el.innerText || el.value || el.getAttribute("aria-label") || "")
       .replace(/\s+/g, " ").trim().slice(0, 60);
     if (!label) return;
+    // Form gönder butonu: tıklama yerine submit olayı raporlanır.
+    if (el.closest("form") && (el.type === "submit" || (el.tagName === "BUTTON" && el.type !== "button"))) return;
     var href = el.getAttribute("href") || "", kind = "";
     if (/^mailto:|email-protection/.test(href)) kind = "mailto";
     else if (/^tel:/.test(href)) kind = "tel";
     begin();
     post({ e: "click", v: label, h: kind });
+  }, true);
+  // Forma yazmaya başlama: yalnızca "başladı" bilgisi, alan içeriği okunmaz.
+  d.addEventListener("focusin", function (ev) {
+    var el = ev.target;
+    if (formStarted || !el || !el.closest || !el.closest("form")) return;
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    formStarted = true; begin(); post({ e: "form" });
   }, true);
   d.addEventListener("submit", function () { begin(); post({ e: "click", v: "Form gönderildi", h: "form" }); }, true);
 
